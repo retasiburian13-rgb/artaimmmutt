@@ -12,9 +12,11 @@ export default function App() {
 
   const [relays, setRelays] = useState([false, false, false, false]);
   const [pola, setPola] = useState(false);
+  const [pola2, setPola2] = useState(false);
 
   // Configuration for Flespi
   const [flespiToken, setFlespiToken] = useState('0bxvqktabKTJFS1SEnHMQyr7nVoto2bn4frFFoZxqOE7elWsyvd2EJ7fplanIHvp');
+  const [flespiTrigger, setFlespiTrigger] = useState(0);
   const [logs, setLogs] = useState<string[]>([]);
   
   const logEndRef = useRef<HTMLDivElement>(null);
@@ -49,7 +51,7 @@ export default function App() {
 
     // 2. Flespi (WebSocket port 443 wss)
     const client2 = mqtt.connect('wss://mqtt.flespi.io', {
-      username: flespiToken || 'invalid',
+      username: flespiToken.trim() || 'invalid',
       password: '',
       clientId: `flespi_web_${Math.random().toString(16).slice(2)}`,
     });
@@ -97,12 +99,12 @@ export default function App() {
     }, 5000);
 
     return () => {
-      client1.end();
-      client2.end();
-      client3.end();
+      client1.end(true);
+      client2.end(true);
+      client3.end(true);
       clearInterval(interval);
     };
-  }, [flespiToken]);
+  }, [flespiToken, flespiTrigger]);
 
   const toggleRelay = (index: number) => {
     const newRelays = [...relays];
@@ -113,8 +115,10 @@ export default function App() {
 
   const handleReconnectFlespi = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!flespiToken) return;
     addLog('[SYS] Menyimpan token Flespi baru dan mencoba ulang koneksi...');
-    // Setting state will trigger useEffect re-run.
+    setFlespiStatus('DISCONNECT');
+    setFlespiTrigger(prev => prev + 1);
   };
 
   return (
@@ -187,12 +191,18 @@ export default function App() {
              <p className="text-xs text-zinc-500 italic mb-4">Masukkan Token Flespi untuk mengaktifkan broker eksternal (Broker 2).</p>
              <form onSubmit={handleReconnectFlespi} className="flex flex-col gap-3">
                <input 
-                  type="text" 
+                  type="password" 
                   value={flespiToken}
                   onChange={(e) => setFlespiToken(e.target.value)}
                   placeholder="Token Flespi..."
                   className="bg-zinc-900 border border-zinc-700/50 rounded-lg px-4 py-2 text-sm text-zinc-300 focus:outline-none focus:border-fuchsia-500 focus:ring-1 focus:ring-fuchsia-500 transition-all font-mono"
                />
+               <button 
+                 type="submit"
+                 className="bg-zinc-800 hover:bg-zinc-700 text-zinc-300 uppercase tracking-widest text-xs font-bold py-2 rounded-lg transition-colors border border-zinc-700"
+               >
+                 Aktifkan Flespi
+               </button>
              </form>
           </div>
         </div>
@@ -233,14 +243,26 @@ export default function App() {
                <h2>Pola Lampu</h2>
              </div>
 
-             <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl p-4">
-               <span className="text-zinc-300 text-sm font-medium">Pola 1: Kiri ke Kanan</span>
-               <button 
-                 onClick={() => setPola(!pola)}
-                 className={`w-12 h-6 rounded-full transition-colors relative ${pola ? 'bg-fuchsia-500' : 'bg-zinc-700'}`}
-               >
-                 <span className={`absolute top-1 transform transition-transform w-4 h-4 bg-white rounded-full ${pola ? 'left-7' : 'left-1'}`} />
-               </button>
+             <div className="flex flex-col gap-3">
+               <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+                 <span className="text-zinc-300 text-sm font-medium">Pola 1: Kiri ke Kanan</span>
+                 <button 
+                   onClick={() => setPola(!pola)}
+                   className={`w-12 h-6 rounded-full transition-colors relative ${pola ? 'bg-fuchsia-500' : 'bg-zinc-700'}`}
+                 >
+                   <span className={`absolute top-1 transform transition-transform w-4 h-4 bg-white rounded-full ${pola ? 'left-7' : 'left-1'}`} />
+                 </button>
+               </div>
+
+               <div className="flex items-center justify-between bg-zinc-900 border border-zinc-800 rounded-xl p-4">
+                 <span className="text-zinc-300 text-sm font-medium">Pola 2: Strobe Mode</span>
+                 <button 
+                   onClick={() => setPola2(!pola2)}
+                   className={`w-12 h-6 rounded-full transition-colors relative ${pola2 ? 'bg-fuchsia-500' : 'bg-zinc-700'}`}
+                 >
+                   <span className={`absolute top-1 transform transition-transform w-4 h-4 bg-white rounded-full ${pola2 ? 'left-7' : 'left-1'}`} />
+                 </button>
+               </div>
              </div>
           </div>
         </div>
