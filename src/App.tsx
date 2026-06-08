@@ -1,11 +1,14 @@
 import React, { useState, useEffect, useRef } from 'react';
 import mqtt from 'mqtt';
-import { Thermometer, Power, Activity, Key, LayoutGrid } from 'lucide-react';
+import { Thermometer, Power, Activity, Key, LayoutGrid, Mic, MicOff } from 'lucide-react';
 
 export default function App() {
   const [mosqPubStatus, setMosqPubStatus] = useState('DISCONNECT');
   const [flespiStatus, setFlespiStatus] = useState('DISCONNECT');
   const [mosqAuthStatus, setMosqAuthStatus] = useState('DISCONNECT');
+
+  const client2Ref = useRef<mqtt.MqttClient | null>(null);
+  const client3Ref = useRef<mqtt.MqttClient | null>(null);
 
   const [temp, setTemp] = useState(29.6);
   const [humidity, setHumidity] = useState(82.6);
@@ -13,6 +16,7 @@ export default function App() {
   const [relays, setRelays] = useState([false, false, false, false]);
   const [pola, setPola] = useState(false);
   const [pola2, setPola2] = useState(false);
+  const [isListening, setIsListening] = useState(false);
 
   // Configuration for Flespi
   const [flespiToken, setFlespiToken] = useState('0bxvqktabKTJFS1SEnHMQyr7nVoto2bn4frFFoZxqOE7elWsyvd2EJ7fplanIHvp');
@@ -55,6 +59,7 @@ export default function App() {
       password: '',
       clientId: `flespi_web_${Math.random().toString(16).slice(2)}`,
     });
+    client2Ref.current = client2;
 
     client2.on('connect', () => {
       setFlespiStatus('CONNECTED');
@@ -74,6 +79,7 @@ export default function App() {
       password: 'readwrite',
       clientId: `mosq_auth_${Math.random().toString(16).slice(2)}`,
     });
+    client3Ref.current = client3;
 
     client3.on('connect', () => {
       setMosqAuthStatus('CONNECTED');
@@ -121,6 +127,72 @@ export default function App() {
     setFlespiTrigger(prev => prev + 1);
   };
 
+  const handleDisconnectBroker2 = () => {
+    if (client2Ref.current) {
+      client2Ref.current.end(true);
+      setFlespiStatus('DISCONNECT');
+      addLog('[SYS] Diputus manual dari Broker 2 (Flespi)');
+    }
+  };
+
+  const handleDisconnectBroker3 = () => {
+    if (client3Ref.current) {
+      client3Ref.current.end(true);
+      setMosqAuthStatus('DISCONNECT');
+      addLog('[SYS] Diputus manual dari Broker 3 (Mosquitto Auth)');
+    }
+  };
+
+  const startListening = () => {
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      addLog('[ERR] Browser ini tidak mendukung fitur pengenalan suara (Gunakan Chrome).');
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'id-ID';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+      setIsListening(true);
+      addLog('[SYS] Mendengarkan perintah suara...');
+    };
+
+    recognition.onresult = (event: any) => {
+      const transcript = event.results[0][0].transcript.toLowerCase();
+      addLog(`[VOIC] Terdengar: "${transcript}"`);
+      
+      if (transcript.includes('nyalakan relay 1') || transcript.includes('nyalakan relay satu')) {
+        setRelays(prev => {
+           const newR = [...prev];
+           newR[0] = true;
+           return newR;
+        });
+        addLog('[CMD] Menyalakan Relay 1 (Perintah Suara)');
+      }
+      if (transcript.includes('nyalakan pola 1') || transcript.includes('nyalakan pola satu')) {
+        setPola(true);
+        addLog('[CMD] Menyalakan Pola 1 (Perintah Suara)');
+      }
+      if (transcript.includes('nyalakan pola 2') || transcript.includes('nyalakan pola dua')) {
+        setPola2(true);
+        addLog('[CMD] Menyalakan Pola 2 (Perintah Suara)');
+      }
+    };
+
+    recognition.onerror = (event: any) => {
+      addLog(`[ERR] Speech Recognition: ${event.error}`);
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+    };
+
+    recognition.start();
+  };
+
   return (
     <div className="min-h-screen bg-[#111111] text-zinc-300 font-sans selection:bg-fuchsia-500/30">
       {/* Top Navbar */}
@@ -132,7 +204,25 @@ export default function App() {
           </h1>
         </div>
         <div className="flex items-center gap-4 text-xs tracking-wider">
-          <span className="text-zinc-500">WEB BROKER & VOICE COMMAND</span>
+          <button 
+            onClick={startListening}
+            className={`flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all ${
+              isListening ? 'bg-fuchsia-500/20 border-fuchsia-500 text-fuchsia-400' : 'bg-zinc-800/50 border-zinc-700 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-700'
+            }`}
+          >
+            {isListening ? (
+              <>
+                <Mic className="w-4 h-4 animate-pulse" />
+                <span>MENDENGARKAN...</span>
+              </>
+            ) : (
+              <>
+                <MicOff className="w-4 h-4" />
+                <span>VOICE COMMAND</span>
+              </>
+            )}
+          </button>
+          <span className="text-zinc-500 hidden sm:inline">WEB BROKER</span>
           <div className="flex items-center gap-2 border border-emerald-900/50 bg-emerald-950/20 px-3 py-1 rounded-full">
             <span className="text-zinc-400">STATUS SISTEM</span>
             <span className="text-emerald-500 font-bold">AKTIF</span>
@@ -143,8 +233,16 @@ export default function App() {
       {/* Broker Status Bar */}
       <div className="border-b border-zinc-800/80 bg-[#141414] px-6 py-3 flex divide-x divide-zinc-800">
         <BrokerStatus name="MOSQUITTO PUB" status={mosqPubStatus} />
-        <BrokerStatus name="FLESPI" status={flespiStatus} />
-        <BrokerStatus name="MOSQUITTO AUTH" status={mosqAuthStatus} />
+        <BrokerStatus 
+          name="FLESPI" 
+          status={flespiStatus} 
+          onDisconnect={handleDisconnectBroker2} 
+        />
+        <BrokerStatus 
+          name="MOSQUITTO AUTH" 
+          status={mosqAuthStatus} 
+          onDisconnect={handleDisconnectBroker3} 
+        />
       </div>
 
       {/* Main Content Grid */}
@@ -298,16 +396,26 @@ export default function App() {
   );
 }
 
-function BrokerStatus({ name, status }: { name: string, status: string }) {
+function BrokerStatus({ name, status, onDisconnect }: { name: string, status: string, onDisconnect?: () => void }) {
   const isConnected = status === 'CONNECTED';
   return (
     <div className="flex-1 px-8 py-2 flex items-center justify-between first:pl-2 last:pr-2">
       <span className="text-xs font-semibold tracking-widest text-zinc-500">{name}</span>
-      <div className="flex items-center gap-2">
-        <span className={`text-xs font-semibold tracking-widest ${isConnected ? 'text-emerald-500' : 'text-red-500'}`}>
-          {status}
-        </span>
-        <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-emerald-500 shadow-[0_0_8px_#10b981]' : 'bg-red-500 shadow-[0_0_8px_#ef4444]'} animate-pulse`} />
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
+          <span className={`text-xs font-semibold tracking-widest ${isConnected ? 'text-emerald-500' : 'text-red-500'}`}>
+            {status}
+          </span>
+          <div className={`w-2 h-2 rounded-full ${isConnected ? 'bg-emerald-500 shadow-[0_0_8px_#10b981]' : 'bg-red-500 shadow-[0_0_8px_#ef4444]'} animate-pulse`} />
+        </div>
+        {onDisconnect && isConnected && (
+          <button 
+            onClick={onDisconnect}
+            className="text-[10px] font-bold bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 px-2 py-0.5 rounded tracking-wider transition-colors ml-2"
+          >
+            DISCONNECT
+          </button>
+        )}
       </div>
     </div>
   );
